@@ -68,14 +68,15 @@ export const loginUser = asyncHandler(async (req, res) => {
   });
 });
 
-export const getMe = asyncHandler(async (req, res) => {
+export const getUserProfile = asyncHandler(async (req, res) => {
   res.status(200).json({ user: req.user.toJSON() });
 });
 
+
+
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
-
-const googleLogin = asyncHandler(async (req, res) => {
+export const googleLogin = asyncHandler(async (req, res) => {
   const { tokenId } = req.body;
 
   if (!tokenId) {
@@ -87,7 +88,45 @@ const googleLogin = asyncHandler(async (req, res) => {
     audience: process.env.GOOGLE_CLIENT_ID,
   });
 
-  const payload = ticket.getPayload();
-  const { sub: googleId, email, name } = payload;
+  const { email_verified, email, name, sub: googleId } = ticket.getPayload();
 
-  let user = await User.findOne({ googleId });
+  if (!email_verified) {
+    res.status(401).json({ message: "Email not verified by Google" });
+  }
+
+  if (email_verified) {
+    const user = await User.findOne({ email });
+    if (user) {
+      if (!user.googleId) {
+        user.googleId = googleId;
+        await user.save();
+      } else {
+        const newUser = await User.create({
+          name,
+          email,
+          googleId,
+          password: null,
+        });
+        res.status(200).json({
+          _id: newUser._id,
+          name: newUser.name,
+          email: newUser.email,
+          preferredRole: newUser.preferredRole,
+          token: generateToken(newUser._id),
+        });
+      }
+      if (newUser) {
+        res.status(200).json({
+          _id: newUser._id,
+          name: newUser.name,
+          email: newUser.email,
+          preferredRole: newUser.preferredRole,
+          token: generateToken(newUser._id),
+        });
+      }else{
+        res.status(200);
+        throw new Error("Could not process user creation or login via google");
+      }
+    }
+  }
+});
